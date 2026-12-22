@@ -1,0 +1,18 @@
+[package]
+name = "rebound"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.91"
+default-run = "rebound"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+strip = "symbols"
+
+[features]
+# Compare the ordinary Rust math functions to the compatibility kernels.
+std-math = []

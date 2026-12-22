@@ -10,7 +10,7 @@ const binary=Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0));
 const e=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
 e.__wasm_call_ctors?.();
 function allocate(bytes){
-  const p=e.blood_alloc(bytes,16)>>>0;
+  const p=(e.rb_alloc||e.blood_alloc)(bytes,16)>>>0;
   if(!p)throw Error('Allocation failed');
   return p;
 }
@@ -250,7 +250,7 @@ document.addEventListener('keydown',ev=>{
   if(ev.code==='Escape'){stop();return}
   if(ev.key==='?'){$('help').click();return}
   const i=keyCodes.indexOf(ev.code);
-  if(i===11&&ev.target.matches('button,input'))return;
+  if(i===11&&ev.target.matches('button,input,a'))return;
   if(i!==-1){
     ev.preventDefault();
     if(!ev.repeat){pluck(i);pads[i].classList.add('pressed')}
@@ -269,10 +269,10 @@ $('guide').onclick=ev=>{if(ev.target===$('guide')){const r=$('guide').getBoundin
 function renderLoop(binary,settings){
   const e=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
   e.__wasm_call_ctors?.();
-  const c=e.blood_alloc(settings.byteLength,16)>>>0;
+  const c=(e.rb_alloc||e.blood_alloc)(settings.byteLength,16)>>>0;
   if(!c)throw Error('Allocation failed');
   new Uint32Array(e.memory.buffer,c,settings.length).set(settings);
-  const n=e.rb_size(c,settings.length,0),p=e.blood_alloc(n,16)>>>0;
+  const n=e.rb_size(c,settings.length,0),p=(e.rb_alloc||e.blood_alloc)(n,16)>>>0;
   if(!p||!e.rb_record(c,settings.length,0,p,n))throw Error('Export failed');
   return e.memory.buffer.slice(p,p+n);
 }

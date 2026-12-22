@@ -2,3 +2,5 @@ docs/index.html linguist-generated=true
 bin/*.wasm binary
 *.png binary
 *.blood text eol=lf
+docs/*/index.html linguist-generated=true
+*.rs text eol=lf

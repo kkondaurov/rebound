@@ -1,0 +1,14 @@
+{
+  "blood": {
+    "fileReadCheck": "[check] rejected service_wiring: this call needs `std.sys.Fs`, which the enclosing definition does not hold — write `needs { std.sys.Fs }` on it, or provide it at the root (rebound.velocity) at engine.blood:128:13 (expr 11)",
+    "copyCheck": "accepted",
+    "copyTest": "heap_budget_exceeded",
+    "restored": "pass"
+  },
+  "rust": {
+    "fileReadCheck": "accepted",
+    "copyCheck": "accepted",
+    "copyTest": "allocation count was 1, expected 0",
+    "restored": "pass"
+  }
+}

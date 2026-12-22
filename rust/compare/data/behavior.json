@@ -1,0 +1,6 @@
+{
+  "sequences": 1024,
+  "steps": 20480,
+  "stereoFrames": 7228131,
+  "maxPoseDelta": 8.881784197001252e-16
+}

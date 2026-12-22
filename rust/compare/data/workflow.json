@@ -1,0 +1,158 @@
+{
+  "versions": {
+    "blood": "blood 0.0.19 (#54f5e63e, store vintage #c0ae8ad1)",
+    "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+    "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)"
+  },
+  "clock": "ms, process start through exit, stdout and stderr captured",
+  "cold": [
+    {
+      "blood": 781.016,
+      "rust": 159.135
+    },
+    {
+      "rust": 156.472,
+      "blood": 780.825
+    },
+    {
+      "blood": 765.216,
+      "rust": 154.801
+    },
+    {
+      "rust": 154.908,
+      "blood": 765.238
+    }
+  ],
+  "warm": [
+    {
+      "value": "0.911",
+      "blood": {
+        "unchanged": 12.154,
+        "edit": 35.727,
+        "test": 2056.383
+      },
+      "rust": {
+        "unchanged": 59.835,
+        "edit": 136.431,
+        "test": 1719.15
+      }
+    },
+    {
+      "value": "0.912",
+      "rust": {
+        "unchanged": 60.112,
+        "edit": 135.129,
+        "test": 1709.645
+      },
+      "blood": {
+        "unchanged": 12.543,
+        "edit": 41.595,
+        "test": 2160.173
+      }
+    },
+    {
+      "value": "0.913",
+      "blood": {
+        "unchanged": 11.679,
+        "edit": 39.514,
+        "test": 2153.403
+      },
+      "rust": {
+        "unchanged": 49.707,
+        "edit": 115.455,
+        "test": 1732.246
+      }
+    },
+    {
+      "value": "0.914",
+      "rust": {
+        "unchanged": 86.852,
+        "edit": 138.456,
+        "test": 1742.637
+      },
+      "blood": {
+        "unchanged": 17.143,
+        "edit": 57.06,
+        "test": 2108.516
+      }
+    },
+    {
+      "value": "0.915",
+      "blood": {
+        "unchanged": 11.996,
+        "edit": 35.257,
+        "test": 2221.927
+      },
+      "rust": {
+        "unchanged": 54.721,
+        "edit": 123.39,
+        "test": 1728.656
+      }
+    },
+    {
+      "value": "0.916",
+      "rust": {
+        "unchanged": 72.841,
+        "edit": 123.78,
+        "test": 1732.569
+      },
+      "blood": {
+        "unchanged": 19.749,
+        "edit": 56.013,
+        "test": 2062.812
+      }
+    },
+    {
+      "value": "0.917",
+      "blood": {
+        "unchanged": 12.186,
+        "edit": 148.8,
+        "test": 2122.568
+      },
+      "rust": {
+        "unchanged": 56.513,
+        "edit": 121.936,
+        "test": 1736.758
+      }
+    },
+    {
+      "value": "0.918",
+      "rust": {
+        "unchanged": 84.663,
+        "edit": 125.865,
+        "test": 1740.419
+      },
+      "blood": {
+        "unchanged": 18.38,
+        "edit": 60.087,
+        "test": 2078.13
+      }
+    },
+    {
+      "value": "0.919",
+      "blood": {
+        "unchanged": 11.728,
+        "edit": 33.991,
+        "test": 2062.363
+      },
+      "rust": {
+        "unchanged": 51.136,
+        "edit": 122.395,
+        "test": 1745.495
+      }
+    },
+    {
+      "value": "0.920",
+      "rust": {
+        "unchanged": 73.898,
+        "edit": 168.59,
+        "test": 1756.994
+      },
+      "blood": {
+        "unchanged": 20.571,
+        "edit": 64.71,
+        "test": 2099.106
+      }
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+[
+  {
+    "patch": 1,
+    "standard": {
+      "sampleCount": 1772308,
+      "count": 5863,
+      "max": 1,
+      "first": 267,
+      "err": 5863,
+      "power": 51413679554042,
+      "snr": 99.43
+    },
+    "matched": {
+      "sampleCount": 1772308,
+      "count": 0,
+      "max": 0,
+      "first": -1,
+      "err": 0,
+      "power": 51413679554042,
+      "snr": null
+    }
+  },
+  {
+    "patch": 2,
+    "standard": {
+      "sampleCount": 2710590,
+      "count": 24008,
+      "max": 1,
+      "first": 545,
+      "err": 24008,
+      "power": 112503387965164,
+      "snr": 96.71
+    },
+    "matched": {
+      "sampleCount": 2710590,
+      "count": 0,
+      "max": 0,
+      "first": -1,
+      "err": 0,
+      "power": 112503387965164,
+      "snr": null
+    }
+  },
+  {
+    "patch": 3,
+    "standard": {
+      "sampleCount": 1440000,
+      "count": 1289,
+      "max": 1,
+      "first": 816,
+      "err": 1289,
+      "power": 18712507694616,
+      "snr": 101.62
+    },
+    "matched": {
+      "sampleCount": 1440000,
+      "count": 0,
+      "max": 0,
+      "first": -1,
+      "err": 0,
+      "power": 18712507694616,
+      "snr": null
+    }
+  },
+  {
+    "patch": 4,
+    "standard": {
+      "sampleCount": 2143256,
+      "count": 9087,
+      "max": 1,
+      "first": 18,
+      "err": 9087,
+      "power": 76399260262686,
+      "snr": 99.25
+    },
+    "matched": {
+      "sampleCount": 2143256,
+      "count": 0,
+      "max": 0,
+      "first": -1,
+      "err": 0,
+      "power": 76399260262686,
+      "snr": null
+    }
+  },
+  {
+    "patch": 5,
+    "standard": {
+      "sampleCount": 1645716,
+      "count": 5362,
+      "max": 1,
+      "first": 724,
+      "err": 5362,
+      "power": 66515382106903,
+      "snr": 100.94
+    },
+    "matched": {
+      "sampleCount": 1645716,
+      "count": 0,
+      "max": 0,
+      "first": -1,
+      "err": 0,
+      "power": 66515382106903,
+      "snr": null
+    }
+  }
+]

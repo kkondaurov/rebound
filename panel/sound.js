@@ -1,10 +1,10 @@
-// Thin host for Blood. All DSP, timing, note triggering and WAV generation
+// Shared host for the two engines. All DSP, timing, note triggering and WAV generation
 // run in the same Wasm module. One independent heap per voice rack or export.
 class Rack {
   constructor(binary, size=2048) {
     const e=this.e=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
     e.__wasm_call_ctors?.();
-    const alloc=n=>{const p=e.blood_alloc(n*4,16)>>>0;if(!p)throw Error('Allocation failed');return p};
+    const alloc=n=>{const p=(e.rb_alloc||e.blood_alloc)(n*4,16)>>>0;if(!p)throw Error('Allocation failed');return p};
     this.words=e.rb_words();this.tape=e.rb_tape_words();
     this.c=alloc(this.words);this.k=alloc(3);this.z=alloc(this.tape);this.o=alloc(2*size);
     this.cfg=new Uint32Array(e.memory.buffer,this.c,this.words);
