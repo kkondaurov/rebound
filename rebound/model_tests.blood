@@ -1,0 +1,63 @@
+namespace rebound
+
+/// The model drives the same transition function as the live controls. Its
+/// deliberately faulty variant keeps a stale offset after shortening a period.
+@derive(Copy)
+priv struct Panel { broken: bool }
+
+impl verify.Named<Edit> for Panel {
+    fn action_name(_m: Self, e: Edit) -> str {
+        match e {
+            .Length(n) => "length $n"
+            .Later => "later"
+            .Earlier => "earlier"
+            .Mute => "toggle"
+        }
+    }
+}
+
+impl verify.Model<Lane, Edit> for Panel {
+    fn init(_m: Self, mut out: Vec<Lane>) {
+        out.push(Lane { period: 8, offset: 0, muted: false })
+    }
+    fn actions(_m: Self, _s: Lane, mut out: Vec<Edit>) {
+        out.push(.Earlier)
+        out.push(.Later)
+        out.push(.Mute)
+        for n in 2..=16u32 { out.push(.Length(n)) }
+    }
+    fn step(m: Self, s: Lane, e: Edit) -> Option<Lane> {
+        let next = change(s, e)
+        if m.broken && e is .Length(_) { next.offset = s.offset }
+        .Some(next)
+    }
+    fn check(_m: Self, s: Lane, mut broken: Vec<verify.FailureId>) {
+        let hits: u32 = 0
+        for t in 0..s.period { if due(s, t) { hits += 1 } }
+        if s.period < 2 || s.period > 16 || s.offset >= s.period ||
+            hits != (if s.muted { 0u32 } else { 1u32 }) {
+            broken.push(verify.FailureId.invariant("lane", .Custom("unreachable-strike")))
+        }
+    }
+}
+
+test "all lane settings have a reachable strike or an explicit mute" {
+    let model = verify.spec<Panel, Lane, Edit>(Panel { broken: false })
+    let graph = model.try_explore(.{ name: "bounce" })
+    if graph.verdict is verify.Proof.Proved { stats: verify.ProofStats.Graph { states, edges, depth, .. } } {
+        dbg("states=$states edges=$edges depth=$depth")
+        assert states == 270 && edges == 4860
+    } else { assert false }
+}
+
+test "find the shortest way to strand a note on a broken panel" {
+    let model = verify.spec<Panel, Lane, Edit>(Panel { broken: true })
+    let graph = model.try_explore(.{ name: "stale" })
+    if graph.verdict is verify.Proof.Violated { detail, witness: verify.Witness.Trace { steps, .. }, .. } {
+        dbg(detail)
+        dbg(steps.clone())
+        assert steps.len() == 2
+        assert steps[0] == Edit.Earlier
+        assert steps[1] == Edit.Length(2)
+    } else { assert false }
+}

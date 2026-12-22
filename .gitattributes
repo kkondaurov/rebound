@@ -1,0 +1,4 @@
+docs/index.html linguist-generated=true
+bin/*.wasm binary
+*.png binary
+*.blood text eol=lf

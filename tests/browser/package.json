@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "name": "rebound-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node qa.cjs"
+  }
+}

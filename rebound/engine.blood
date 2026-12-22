@@ -1,0 +1,130 @@
+/// Rebound • Twelve strings and a clock, shared by a native renderer and an AudioWorklet.
+namespace rebound
+
+priv const LANES: u64 = 12
+priv const UNIT: u32 = 720000  // 48000 samples/s × 60 s/min ÷ 4 subdivisions
+priv const WORDS: u64 = 56
+priv type Tempo = u32 where self >= 48 && self <= 180
+
+@derive(Copy, Eq, Hash, Show)
+priv struct Lane {
+    period: u32
+    offset: u32
+    muted: bool
+}
+
+@derive(Copy, Eq, Show)
+priv enum Edit { Length(u32), Later, Earlier, Mute }
+
+/// Offset is the index of the first strike, in sixteenths. Keep it reachable
+/// when shortening a throw that's already out of phase with its neighbours.
+priv fn change(s: Lane, e: Edit) -> Lane {
+    match e {
+        .Length(n) => {
+            let period = std.num.clamp(n, 2, 16)
+            Lane { period, offset: s.offset % period, muted: false }
+        }
+        .Later => Lane { offset: (s.offset + 1) % s.period, ..s }
+        .Earlier => Lane { offset: (s.offset + s.period - 1) % s.period, ..s }
+        .Mute => Lane { muted: !s.muted, ..s }
+    }
+}
+
+priv fn lane(c: [u32], i: u64) -> Lane {
+    let k = 8 + 4*i
+    let n = std.num.clamp(c[k+1], 2, 16)
+    Lane { period: n, offset: c[k+2] % n, muted: c[k+3] != 0 }
+}
+
+priv fn put(mut c: [u32], i: u64, s: Lane) {
+    let k = 8 + 4*i
+    c[k+1] = s.period
+    c[k+2] = s.offset
+    c[k+3] = if s.muted { 1 } else { 0 }
+}
+
+priv fn due(s: Lane, tick: u32) -> bool {
+    !s.muted && tick % s.period == s.offset
+}
+
+priv fn tempo(c: [u32]) -> Tempo { if Tempo.check(c[0]) is .Some(t) { return t }; 96 }
+
+/// 0..3 = tempo, brightness, sustain, space. 4 = bank.
+/// For each lane: MIDI note, bounce time, phase, mute.
+priv fn program(mut c: [u32], dials: [u32], notes: [u32], periods: [u32], phases: [u32]) {
+    for i in 0..4u64 { c[i] = dials[i] }
+    for i in 0..LANES {
+        c[8 + 4*i] = notes[i]
+        let n = periods[i]
+        put(mut c, i, Lane { period: n, offset: phases[i], muted: false })
+    }
+}
+
+priv fn patch(mut c: [u32], bank: u32) {
+    if c.len() < WORDS { return }
+    c[4] = bank % 5
+    match bank % 5 {
+        // Copper Rain — a pedal D and a descending high answer.
+        0 => program(mut c, [104, 60, 53, 38],
+            [38, 45, 50, 53, 57, 60, 62, 64, 65, 69, 72, 76],
+            [8, 8, 4, 16, 8, 16, 8, 12, 16, 6, 16, 12],
+            [0, 6, 2, 3, 5, 10, 4, 9, 7, 1, 13, 11])
+        // Glasshouse — a slow wheel of interlocking prime lengths.
+        1 => program(mut c, [68, 32, 89, 84],
+            [36, 43, 48, 55, 59, 62, 64, 67, 71, 74, 79, 83],
+            [16, 12, 9, 8, 13, 15, 11, 7, 16, 10, 14, 13],
+            [0, 8, 3, 4, 6, 11, 9, 2, 14, 1, 7, 5])
+        // Night Freight — a short, insistent low E.
+        2 => program(mut c, [128, 85, 19, 21],
+            [28, 35, 40, 43, 47, 50, 52, 55, 59, 62, 64, 67],
+            [4, 8, 4, 8, 4, 16, 8, 16, 8, 12, 16, 16],
+            [0, 7, 2, 5, 3, 12, 2, 10, 6, 9, 3, 15])
+        // Lanterns — a pentatonic cascade.
+        3 => program(mut c, [86, 47, 62, 56],
+            [41, 48, 53, 55, 57, 60, 62, 65, 67, 69, 72, 74],
+            [12, 8, 6, 12, 8, 4, 12, 8, 6, 8, 12, 16],
+            [0, 4, 2, 7, 3, 1, 5, 6, 4, 7, 9, 11])
+        // Black Ice — open fifths, then each string falls out of lock.
+        _ => program(mut c, [112, 75, 43, 67],
+            [33, 40, 45, 52, 57, 59, 60, 64, 67, 71, 76, 79],
+            [8, 12, 8, 7, 6, 5, 4, 5, 6, 7, 8, 9],
+            [0, 6, 4, 1, 2, 3, 0, 2, 4, 6, 1, 8])
+    }
+}
+
+priv fn edit(mut c: [u32], index: u32, op: u32, value: u32) {
+    let i = index.to_u64()
+    if c.len() < WORDS || i >= LANES { return }
+    let e: Edit = match op { 0 => .Length(value), 1 => .Later, 2 => .Earlier, _ => .Mute }
+    let next = change(lane(c, i), e)
+    put(mut c, i, next)
+}
+
+/// Rhythmic variations stay in the patch's tuning. Keep the low anchor.
+priv fn vary(mut c: [u32], entropy: [u32]) {
+    if c.len() < WORDS || entropy.len() < 24 { return }
+    let pool: [u32; 12] = [4, 6, 8, 8, 8, 10, 12, 12, 14, 16, 16, 16]
+    for i in 1..LANES {
+        let n = pool[(entropy[i] % 12).to_u64()]
+        put(mut c, i, Lane { period: n, offset: entropy[i+12] % n, muted: false })
+    }
+}
+
+priv fn flight(c: [u32], index: u32, tick: f64) -> f64 {
+    if c.len() < WORDS || index.to_u64() >= LANES { return 0.0 }
+    let s = lane(c, index.to_u64())
+    let t = (tick - s.offset.to_f64()) / s.period.to_f64()
+    let phase = t - std.f64.floor(t)
+    4.0 * phase * (1.0 - phase)
+}
+
+priv fn velocity(i: u64, tick: u32) -> f32 {
+    let accent: f32 = match tick % 8 {
+        0 => 1.0
+        4 => 0.92
+        2 | 6 => 0.82
+        _ => 0.72
+    }
+    let drift = (tick % 37 + i.to_u32() * 7).to_f32() * 0.43
+    accent * (0.95 + 0.1 * std.f32.sin(drift))
+}

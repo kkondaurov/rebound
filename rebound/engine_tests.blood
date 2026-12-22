@@ -1,0 +1,37 @@
+namespace rebound
+
+test "patches are playable and every strike coincides with a landing" {
+    let c: [u32; 56] = [0; 56]
+    for bank in 0..5u32 {
+        patch(mut c, bank)
+        assert Tempo.check(c[0]).is_some()
+        for i in 0..LANES {
+            let s = lane(c, i)
+            assert s.period == c[9 + 4*i] && s.offset == c[10 + 4*i]
+            for t in 0..32u32 {
+                let h = flight(c, i.to_u32(), t.to_f64())
+                assert h >= 0.0 && h <= 1.0
+                assert due(s, t) == (h == 0.0)
+            }
+        }
+    }
+}
+
+test "time controls reject nonsense" {
+    assert Tempo.check(0).is_none() && Tempo.check(181).is_none()
+    assert Tempo.check(48).is_some() && Tempo.check(180).is_some()
+}
+
+test "each unmuted lane sounds exactly once per cycle" (seed: u64, mut r: std.Tape) {
+    let c: [u32; 56] = [0; 56]
+    patch(mut c, r.pick(5).to_u32())
+    let n = r.pick(12)
+    for _ in 0..r.pick(25) {
+        edit(mut c, n.to_u32(), r.pick(4).to_u32(), r.pick(25).to_u32())
+    }
+    let s = lane(c, n)
+    let start = r.pick(1000).to_u32()
+    let hits: u32 = 0
+    for t in 0..s.period { if due(s, start + t) { hits += 1 } }
+    assert hits == (if s.muted { 0u32 } else { 1u32 })
+}

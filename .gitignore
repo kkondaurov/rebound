@@ -1,0 +1,7 @@
+.DS_Store
+.blood/
+build/
+node_modules/
+__pycache__/
+*.wav
+tests/browser/about.png

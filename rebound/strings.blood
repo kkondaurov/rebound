@@ -1,0 +1,160 @@
+/// 48 kHz stereo. The host owns the storage so that one engine can live across
+/// calls without global variables, foreign pointers or per-block allocations.
+namespace rebound
+
+priv const TAPE: u64 = 196640
+priv const RING: u64 = 2048
+priv const ECHO: u64 = 49152
+priv const ROOM: u64 = 180224
+priv const FILTER: u64 = 196608
+
+priv fn dial(n: u32) -> f32 { std.num.min(n, 100).to_f32() * 0.01 }
+
+/// Both ends of the initial string displacement are fixed. The off-centre
+/// triangle gives a pick-position notch. Add a narrow plectrum transient.
+/// A new hit leaves some energy from a string that's still ringing.
+priv fn strike(mut z: [f32], base: u64, head: u64, per: u64, v: f32, tone: f32, pick: f32, tick: u32) {
+    let edge = 0.23 + tone * 0.6
+    let seed: u32 = 12631 + per.to_u32() * 23 + (tick % 128) * 29
+    let last: f32 = 0.0
+    for j in 0..per {
+        let t = j.to_f32() / per.to_f32()
+        let ramp = if t < pick { t / pick } else { (1.0 - t) / (1.0 - pick) }
+        let sine = std.f32.sin(6.2831853 * t)
+        seed = (seed * 117 + 29) % 65521
+        let white = seed.to_f32() / 32760.5 - 1.0
+        last += (white - last) * edge
+        let body = std.num.min(1.0f32, 290.0 / per.to_f32())
+        let scratch = last * (0.1 + 0.79*tone*tone) * (1.0 - t) * (0.26+0.74*body)
+        let ridge = 2.0f32*ramp - 1.0
+        let sample = ridge * edge + sine * (1.05 - 0.77*tone) + scratch + 0.16*std.f32.sin(12.5663706*t)
+        let p = base + ((head + RING - per + j) & 2047)
+        z[p] = z[p] * 0.24 + v * sample
+    }
+}
+
+/// A pair of slightly detuned waveguides per string. Read the travelling
+/// wave at fractional delay and absorb more of the highs on each reflection.
+priv fn course(mut z: [f32], mut mix: [f32], head: u64, pos: u64, frames: u64,
+    voice: u64, tick: u32, hz: f32, level: f32, tone: f32, sustain: f32, pan: f32) {
+    let base = voice * RING
+    let samples = 48000.0f32 / hz
+    let n = samples.to_u64()
+    let frac = samples - n.to_f32()
+    let damp = 0.09f32 + (1.0 - tone)*0.30
+    let decay = 0.38f32 + 4.7*sustain*sustain
+    let gain = std.f32.exp(-6.907755 / (decay * hz))
+    if level > 0.0 {
+        let pick = 0.32f32 - 0.215*tone + (voice % 5).to_f32()*0.017
+        strike(mut z, base, head, n, level, tone, pick, tick)
+    }
+    let gl = 0.5f32 - pan * 0.43
+    let gr = 0.5f32 + pan * 0.43
+    let start = head + RING - n
+    for j in 0..frames {
+        let r = start + j
+        let a = z[base + ((r-2) & 2047)]
+        let b = z[base + ((r-1) & 2047)]
+        let c = z[base + (r & 2047)]
+        let d = z[base + ((r+1) & 2047)]
+        let x = c + damp*(0.5*(d+b) - c)
+        let y = b + damp*(0.5*(c+a) - b)
+        let wave = gain*(x + frac*(y-x))
+        z[base + ((head+j) & 2047)] = wave
+        let k = 2*(pos+j)
+        mix[k] += gl * wave
+        mix[k+1] += gr * wave
+    }
+}
+
+priv fn limit(x: f32) -> f32 { 0.96 * x / std.f32.sqrt(1.0 + x*x) }
+
+/// Cross-fed dotted eighth echo, then a four-line feedback delay network.
+/// All four room paths use distinct prime-ish lengths and a scaled Hadamard mix.
+priv fn space(mut z: [f32], mut mix: [f32], start: u64, bpm: Tempo, amount: f32) {
+    let time = (3u64 * UNIT.to_u64()) / bpm.to_u64()
+    let feedback = 0.49f32 + 0.37 * amount
+    let lp = z[FILTER]
+    let rp = z[FILTER+1]
+    let dc_l = z[FILTER+2]
+    let dc_r = z[FILTER+3]
+    for j in 0..(mix.len() / 2) {
+        let h = start+j
+        let back = (h+65536-time) & 65535
+        let l = mix[2*j]
+        let r = mix[2*j+1]
+        lp += 0.36 * (z[ECHO+back] - lp)
+        rp += 0.36 * (z[ECHO+65536+back] - rp)
+        z[ECHO + (h & 65535)] = l + rp*0.39
+        z[ECHO + 65536 + (h & 65535)] = r + lp*0.39
+        let a = z[ROOM + ((h+4096-1759) & 4095)]
+        let b = z[ROOM + 4096 + ((h+4096-2293) & 4095)]
+        let c = z[ROOM + 8192 + ((h+4096-2791) & 4095)]
+        let d = z[ROOM + 12288 + ((h+4096-3163) & 4095)]
+        let w = ROOM + (h & 4095)
+        let x = (l + rp*0.23)*0.5
+        let y = (r + lp*0.23)*0.5
+        let f = feedback * 0.5
+        z[w] = x + (a+b+c+d)*f
+        z[w+4096] = y + (a-b+c-d)*f
+        z[w+8192] = -x + (a+b-c-d)*f
+        z[w+12288] = y + (a-b-c+d)*f
+        let wet_l = l + amount*(rp*0.48 + 0.34*(a-c+d))
+        let wet_r = r + amount*(lp*0.48 + 0.34*(b+c-a))
+        dc_l += 0.0025 * (wet_l-dc_l)
+        dc_r += 0.0025 * (wet_r-dc_r)
+        mix[2*j] = limit((wet_l-dc_l)*0.34)
+        mix[2*j+1] = limit((wet_r-dc_r)*0.34)
+    }
+    z[FILTER] = lp
+    z[FILTER+1] = rp
+    z[FILTER+2] = dc_l
+    z[FILTER+3] = dc_r
+}
+
+priv fn strings(cfg: [u32], mut z: [f32], mut mix: [f32], head: u64, off: u64,
+    frames: u64, strike_now: bool, tick: u32, fingers: u32) {
+    let tone = dial(cfg[1])
+    let sustain = dial(cfg[2])
+    for i in 0..LANES {
+        let note = std.num.clamp(cfg[8+4*i], 28, 90)
+        let hz = 440.0f32 * std.f32.pow(2.0, (note.to_f32()-69.0)/12.0)
+        let man = (fingers & (1u32 << i.to_u32())) != 0
+        let auto = strike_now && due(lane(cfg, i), tick)
+        let weight = 1.00f32 - 0.019*i.to_f32()
+        let v = if man { 1.05f32 } else if auto { velocity(i, tick) } else { 0.0f32 }
+        let pan = if i < 2 { 0.0f32 } else { (i % 5).to_f32()*0.22-0.44 }
+        course(mut z, mut mix, head, off, frames, i*2, tick, hz, weight*v, tone, sustain, pan-0.37)
+        course(mut z, mut mix, head, off, frames, i*2+1, tick, hz*1.0019, weight*v, tone, sustain, pan+0.37)
+    }
+}
+
+/// Clock = next tick, elapsed units in this step, circular tape head.
+/// A fresh transport starts at [0, UNIT, 0]. Integer time keeps the exact
+/// onset independent of audio device block size, even at prime tempos.
+priv fn audio(cfg: [u32], mut clock: [u32], mut z: [f32], mut mix: [f32], play: u32, fingers: u32) {
+    for s in mut mix { s = 0.0 }
+    if cfg.len() < WORDS || clock.len() < 3 || z.len() < TAPE { return }
+    let bpm = tempo(cfg)
+    let step: u32 = bpm
+    let start = (clock[2] & 65535).to_u64()
+    let total = mix.len()/2
+    let pos: u64 = 0
+    while pos < total {
+        let onset = play != 0 && clock[1] >= UNIT
+        let t = clock[0]
+        if onset {
+            clock[1] = clock[1] % UNIT
+            clock[0] = if t == std.u32.MAX { 0 } else { t+1 }
+        }
+        let frames = if play == 0 { total-pos } else {
+            std.num.min(total-pos, ((UNIT-clock[1]+step-1)/step).to_u64())
+        }
+        let keys = if pos == 0 { fingers } else { 0u32 }
+        strings(cfg, mut z, mut mix, start+pos, pos, frames, onset, t, keys)
+        if play != 0 { clock[1] += frames.to_u32()*step }
+        pos += frames
+    }
+    space(mut z, mut mix, start, bpm, dial(cfg[3]))
+    clock[2] = ((start+total) & 65535).to_u32()
+}
