@@ -4,16 +4,28 @@ const patchNames=['Copper Rain','Glasshouse','Night Freight','Lanterns','Black I
 const charLabels=['A','S','D','F','G','H','J','K','L',';','\'','↵'];
 const keyCodes=['KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL','Semicolon','Quote','Enter'];
 const pitchNames=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'];
-const clamp=(a,b,x)=>Math.min(b,Math.max(a,x));
 const binary=Uint8Array.from(atob('@@WASM@@'),c=>c.charCodeAt(0));
-const rack=new Rack(binary),{cfg,e}=rack;
-const c=rack.c;
-e.rb_patch(c,56,0);
+// The editor has its own Wasm instance. Allocate before creating views since
+// growing Wasm memory detaches existing buffers.
+const e=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
+e.__wasm_call_ctors?.();
+function allocate(bytes){
+  const p=e.blood_alloc(bytes,16)>>>0;
+  if(!p)throw Error('Allocation failed');
+  return p;
+}
+const words=e.rb_words(),historyWords=e.rb_history_words(),noiseSize=168;
+const c=allocate(4*words),historyPtr=allocate(4*historyWords),noisePtr=allocate(4*noiseSize*noiseSize);
+const randomPtr=allocate(4*24),defaultsPtr=allocate(4*4),ballPtr=allocate(8*5);
+const cfg=new Uint32Array(e.memory.buffer,c,words),defaults=new Uint32Array(e.memory.buffer,defaultsPtr,4);
+const entropy=new Uint32Array(e.memory.buffer,randomPtr,24),ball=new Float64Array(e.memory.buffer,ballPtr,5);
+new Uint32Array(e.memory.buffer,historyPtr,historyWords).fill(0);
+e.rb_patch(c,words,0);
 const channel=['255,117,63','255,206,117','103,235,207'];
 const getNote=i=>pitchNames[cfg[8+4*i]%12]+(Math.floor(cfg[8+4*i]/12)-1);
-const msgTime=new Float64Array(12);
-const pads=[],lanes=[],dialList=[],undoStack=[],lights=[];
-let showing=0, hot=-1, dragging=-1, play=false, fresh=true, base=cfg.slice(), timer;
+const msgTime=new Float64Array(12).fill(-Infinity);
+const pads=[],lanes=[],dialList=[],lights=[];
+let showing=0, hot=-1, dragging=-1, play=false, fresh=true, timer;
 let ctx=null,node=null,init=null,sendNow=null,queued=[],stamp=0,step=0,active=false;
 function toast(message){
   $('toast').textContent=message;
@@ -62,30 +74,25 @@ function wake(){
   }else if(ctx?.state==='suspended'){ctx.resume().catch(report)}
 }
 function remember(){
-  if(!undoStack.length || cfg.some((x,i)=>undoStack.at(-1)[i]!==x))undoStack.push(cfg.slice());
-  if(undoStack.length>60)undoStack.shift();
-  $('undo').disabled=!undoStack.length;
+  $('undo').disabled=!e.rb_remember(c,words,historyPtr,historyWords);
 }
 function revert(){
-  if(!undoStack.length)return;
-  const last=undoStack.pop();
-  while(undoStack.length && last.every((x,j)=>x===cfg[j]))last.set(undoStack.pop());
-  const switched=last[4]!==cfg[4];
-  if(switched){e.rb_patch(c,56,last[4]);base=cfg.slice()}
-  cfg.set(last);$('undo').disabled=!undoStack.length;
-  sync(switched);
+  if($('undo').disabled)return;
+  const bank=cfg[4];
+  $('undo').disabled=!e.rb_undo(c,words,historyPtr,historyWords);
+  sync(bank!==cfg[4]);
 }
-function swap(n,rememberIt=true){
-  if(rememberIt)remember();
-  e.rb_patch(c,56,(n+5)%5);base=cfg.slice();
+function swap(n){
+  remember();
+  e.rb_patch(c,words,n);
   sync(true);
 }
 function sync(reset=false){
-  if(reset){step=0;active=false;fresh=!play;msgTime.fill(0)}
+  if(reset){step=0;active=false;fresh=!play;msgTime.fill(-Infinity)}
   push({cfg:cfg.slice(),reset,go:play});
   $('bank').selectedIndex=cfg[4];
   $('number').textContent=String(cfg[4]+1).padStart(2,'0');
-  $('name').textContent=patchNames[cfg[4]]+(cfg.some((x,i)=>x!==base[i])?' ·':'');
+  $('name').textContent=patchNames[cfg[4]]+(e.rb_factory(c,words,defaultsPtr,defaults.length)?' ·':'');
   $('tempo').value=cfg[0];$('tempoOut').value=cfg[0];
   for(let i=0;i<3;i++){
     const [d,v,a]=dialList[i];a.value=cfg[i+1];v.value=cfg[i+1];
@@ -118,28 +125,26 @@ function toggle(){
 }
 function stop(){
   play=false;fresh=true;step=0;active=false;
-  push({reset:true,go:false});msgTime.fill(0);
+  push({reset:true,go:false});msgTime.fill(-Infinity);
   transport();
 }
 function pluck(i){
   wake();push({hit:1<<i});
-  msgTime[i]=performance.now()+145;
+  msgTime[i]=performance.now();
   showing=1;
 }
 function change(i,op,value,save=true){
   if(save)remember();
-  e.rb_edit(c,56,i,op,value);sync();
+  e.rb_edit(c,words,i,op,value);sync();
   if(op===1||op===2)toast(getNote(i)+'   ·   offset '+cfg[10+4*i]+' of '+cfg[9+4*i]);
 }
 function nudge(i,d){
   const n=cfg[9+4*i];
-  change(i,0,clamp(2,16,n+d));
+  change(i,0,n+d);
 }
 function mute(i){change(i,3,0)}
 function control(index,n){
-  const value=index===0?clamp(48,180,n):clamp(0,100,n);
-  if(cfg[index]===value)return;
-  cfg[index]=value;sync();
+  if(e.rb_turn(c,words,index,n))sync();
 }
 function bindDial(input,idx){
   let origin,initial,at;
@@ -151,12 +156,12 @@ function bindDial(input,idx){
   input.onpointermove=ev=>{
     if(!origin)return;
     ev.preventDefault();
-    let delta=(origin[1]-ev.clientY+ev.clientX-origin[0])*(ev.shiftKey ? 0.15 : 0.69);
-    control(idx,initial+Math.round(delta));
+    const delta=origin[1]-ev.clientY+ev.clientX-origin[0];
+    control(idx,e.rb_drag(initial,delta,+ev.shiftKey));
   };
   input.onlostpointercapture=()=>{origin=null;input.parentElement.parentElement.classList.remove('active')};
   input.oninput=()=>{if(!origin){remember();control(idx,Number(input.value))}};
-  input.ondblclick=()=>{remember();control(idx,base[idx])};
+  input.ondblclick=()=>{remember();control(idx,defaults[idx])};
   input.addEventListener('wheel',ev=>{
     ev.preventDefault();
     if(!at||performance.now()-at>320)remember();at=performance.now();
@@ -178,7 +183,7 @@ $('stop').onclick=stop;
 $('reset').onclick=()=>{swap(cfg[4]);toast('Patch restored')};
 $('slower').onclick=ev=>{remember();control(0,cfg[0]-(ev.shiftKey?5:1))};
 $('faster').onclick=ev=>{remember();control(0,cfg[0]+(ev.shiftKey?5:1))};
-$('vary').onclick=()=>{remember();for(let i=0;i<24;i++)rack.entropy[i]=Math.floor(Math.random()*0x100000000);e.rb_vary(c,56,rack.r,24);sync()};
+$('vary').onclick=()=>{remember();crypto.getRandomValues(entropy);e.rb_vary(c,words,randomPtr,entropy.length);sync()};
 $('undo').onclick=revert;
 for(let i=0;i<16;i++){const b=document.createElement('i');$('meter').appendChild(b);lights.push(b)}
 for(let i=0;i<12;i++){
@@ -196,7 +201,7 @@ for(let i=0;i<12;i++){
   let before=null, startY=0, moved=false,lastTouch=0;
   function setLength(ev){
     const rect=lane.getBoundingClientRect();
-    const n=clamp(2,16,Math.round((rect.bottom-22-ev.clientY)/(rect.height-60)*16));
+    const n=e.rb_length(rect.height,ev.clientY-rect.top);
     if(cfg[9+4*i]!==n||cfg[11+4*i])change(i,0,n,false);
   }
   lane.onpointerdown=ev=>{
@@ -264,14 +269,15 @@ $('guide').onclick=ev=>{if(ev.target===$('guide')){const r=$('guide').getBoundin
 function renderLoop(binary,settings){
   const e=new WebAssembly.Instance(new WebAssembly.Module(binary)).exports;
   e.__wasm_call_ctors?.();
-  const c=e.blood_alloc(224,16)>>>0;
-  new Uint32Array(e.memory.buffer,c,56).set(settings);
-  const n=e.rb_size(c,56,0),p=e.blood_alloc(n,16)>>>0;
-  if(!p||!e.rb_record(c,56,0,p,n))throw Error('Export failed');
+  const c=e.blood_alloc(settings.byteLength,16)>>>0;
+  if(!c)throw Error('Allocation failed');
+  new Uint32Array(e.memory.buffer,c,settings.length).set(settings);
+  const n=e.rb_size(c,settings.length,0),p=e.blood_alloc(n,16)>>>0;
+  if(!p||!e.rb_record(c,settings.length,0,p,n))throw Error('Export failed');
   return e.memory.buffer.slice(p,p+n);
 }
 $('print').onclick=async()=>{
-  if(pads.every((_,i)=>cfg[11+4*i])){toast('Unmute at least one string to export.');return}
+  if(!e.rb_audible(c,words)){toast('Unmute at least one string to export.');return}
   const settings=cfg.slice(),button=$('print');
   button.disabled=true;toast('Rendering eight bars…');
   try{

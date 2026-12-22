@@ -1,0 +1,66 @@
+/// Coordinates are CSS pixels. The pointer, the scale and the moving balls
+/// share one mapping between throw height and time in sixteenth notes.
+namespace rebound
+
+priv fn mark(height: f64, n: u32) -> f64 {
+    height - 22.0 - (height - 60.0) * n.to_f64() / 16.0
+}
+
+priv fn throw_length(height: f64, y: f64) -> u32 {
+    if height <= 60.0 { return 2 }
+    let n = (mark(height, 0) - y) * 16.0 / (height - 60.0)
+    std.f64.floor(std.num.clamp(n, 2.0, 16.0) + 0.5).to_u32()
+}
+
+/// Project the most recent audio block to the time heard at the output.
+/// Limit extrapolation if the browser suspends the worklet or the screen.
+priv fn visual_tick(step: f64, lag: f64, bpm: Tempo) -> f64 {
+    std.num.max(0.0, step + std.num.clamp(lag, -0.09, 0.05) * bpm.to_f64() / 15.0)
+}
+
+@derive(Copy)
+priv struct Ball {
+    y: f64
+    trail: f64
+    peak: f64
+    light: f64
+    vibration: f64
+}
+
+priv fn ball(c: [u32], i: u32, tick: f64, height: f64, now: f64, hit: f64,
+    playing: bool, held: bool) -> Ball {
+    let s = lane(c, i.to_u64())
+    let floor = mark(height, 0)
+    let peak = mark(height, s.period)
+    let h = floor - peak
+    let elapsed = tick - s.offset.to_f64()
+    let period = s.period.to_f64()
+    let phase = elapsed - std.f64.floor(elapsed / period) * period
+    let y = if held { peak } else { floor - h * flight(c, i, tick) }
+    if s.muted { y = floor - 1.0 }
+    let power = if playing && !held && !s.muted {
+        std.num.max(0.0, 1.0 - phase / (tempo(c).to_f64() * 0.009))
+    } else { 0.0 }
+    let manual = std.num.clamp(1.0 - (now - hit) / 145.0, 0.0, 1.0)
+    if manual > 0.0 && (!playing || s.muted) {
+        y -= std.f64.sin(manual * 3.141592653589793) * std.num.min(h * 0.45, 30.0)
+    }
+    // Clip the trail at the last landing instead of crossing the string.
+    let trail = if s.muted { y } else if held { floor - 1.0 } else if phase < 0.96 {
+        floor
+    } else { floor - h * flight(c, i, tick - 0.96) }
+    let light = std.num.max(power, manual)
+    Ball { y, trail, peak, light, vibration: std.f64.sin(now * 0.15) * light * 5.0 }
+}
+
+priv fn grain(mut pixels: [u8]) {
+    let m: u64 = 3863
+    for i in 0..pixels.len()/4 {
+        m = (m * 16807) % 2147483647
+        let v = (m % 256).to_u8()
+        pixels[4*i] = v
+        pixels[4*i+1] = v
+        pixels[4*i+2] = v
+        pixels[4*i+3] = 255
+    }
+}

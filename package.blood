@@ -1,0 +1,6 @@
+Package {
+    name: "builder"
+    src: "tools"
+    entry: "builder.main"
+    caps: [.Fs, .Stdio, .Env, .Process]
+}

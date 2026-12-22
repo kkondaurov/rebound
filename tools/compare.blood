@@ -1,0 +1,41 @@
+/// Compare actual WAV downloads, including the headers, to fresh native
+/// renders. Playwright drives Chrome. Blood does the audio checks.
+namespace builder
+
+priv fn compare(native: [u8], web: [u8]) -> u64 fails { Invalid } {
+    if native.len() <= 44 || (native.len()-44) % 4 != 0 ||
+        !std.bytes.starts_with(native, b"RIFF") || native[8..16] != b"WAVEfmt " ||
+        std.bytes.load_u16_le(native, 20) != 1 || std.bytes.load_u16_le(native, 22) != 2 ||
+        std.bytes.load_u32_le(native, 24) != 48000 || std.bytes.load_u16_le(native, 34) != 16 ||
+        native[36..40] != b"data" || std.bytes.load_u32_le(native, 40).to_u64() != native.len()-44 {
+        fail Invalid { reason: "Expected 48 kHz stereo PCM with 16-bit samples" }
+    }
+    if native.len() != web.len() || native[..44] != web[..44] {
+        fail Invalid { reason: "WAV lengths or headers differ" }
+    }
+    if native != web {
+        for i in 44..native.len() {
+            if native[i] != web[i] { fail Invalid { reason: "PCM differs at frame ${(i-44)/4}" } }
+        }
+    }
+    for i in 44..native.len() { if native[i] != 0 { return (native.len()-44)/4 } }
+    fail Invalid { reason: "Silent WAV" }
+}
+
+priv fn browser(target: str) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Invalid } {
+    let temp = std.r#test.TempDir.with_prefix("rebound")?
+    let dir = temp.path()
+    defer std.r#test.TempDir.close_quiet(move temp)
+    execute("node", "", ["tests/browser/qa.cjs", target.clone(), dir.clone()])?
+    let total: u64 = 0
+    for bank in 1..6u32 {
+        let path = "$dir/native$bank.wav"
+        execute("./build/rebound", "", ["$bank", path.clone(), "loop"])?
+        let native = std.sys.Fs.read(path)?
+        let web = std.sys.Fs.read("$dir/browser$bank.wav")?
+        let frames = compare(native, web)?
+        total += frames
+        std.sys.Stdio.write_out("Patch $bank matched $frames stereo frames\n")?
+    }
+    std.sys.Stdio.write_out("All $total frames matched byte for byte\n")?
+}

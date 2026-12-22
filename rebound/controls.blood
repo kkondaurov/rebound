@@ -1,0 +1,65 @@
+/// The controller owns edit history and knob limits. The browser only needs
+/// to report the start of a gesture, then supply changes until release.
+namespace rebound
+
+priv const HISTORY: u64 = 60
+priv const HISTORY_WORDS: u64 = 2 + HISTORY * WORDS
+
+/// Two cursor words (next write, count), followed by complete snapshots.
+/// Keeping this outside the audio state makes edits independent of playback.
+priv fn remember(c: [u32], mut history: [u32]) -> u32 {
+    if history.len() < HISTORY_WORDS || c.len() < WORDS { return 0 }
+    let slot = history[0].to_u64() % HISTORY
+    let count = std.num.min(history[1].to_u64(), HISTORY)
+    let prev = 2 + ((slot+HISTORY-1) % HISTORY) * WORDS
+    if count > 0 && c[..WORDS] == history[prev..prev+WORDS] { return count.to_u32() }
+    let at = 2 + slot * WORDS
+    for i in 0..WORDS { history[at+i] = c[i] }
+    history[0] = ((slot+1) % HISTORY).to_u32()
+    history[1] = std.num.min(count+1, HISTORY).to_u32()
+    history[1]
+}
+
+priv fn undo(mut c: [u32], mut history: [u32]) -> u32 {
+    if history.len() < HISTORY_WORDS || c.len() < WORDS { return 0 }
+    let slot = history[0].to_u64() % HISTORY
+    let count = std.num.min(history[1].to_u64(), HISTORY)
+    while count > 0 {
+        slot = (slot+HISTORY-1) % HISTORY
+        count -= 1
+        let at = 2 + slot * WORDS
+        if c[..WORDS] == history[at..at+WORDS] { continue }
+        for i in 0..WORDS { c[i] = history[at+i] }
+        break
+    }
+    history[0] = slot.to_u32()
+    history[1] = count.to_u32()
+    history[1]
+}
+
+priv fn factory(c: [u32]) -> [u32; 56] {
+    let saved: [u32; 56] = [0; 56]
+    patch(mut saved, c[4])
+    saved
+}
+
+priv fn turn(mut c: [u32], knob: u32, value: i32) -> bool {
+    if c.len() < WORDS || knob > 3 { return false }
+    let i = knob.to_u64()
+    let n = if i == 0 { std.num.clamp(value, 48, 180) } else { std.num.clamp(value, 0, 100) }
+    if c[i] == n.to_u32() { return false }
+    c[i] = n.to_u32()
+    true
+}
+
+priv fn drag(origin: u32, pixels: f64, fine: bool) -> i32 {
+    let scale = if fine { 0.15f64 } else { 0.69f64 }
+    let delta = std.num.clamp(pixels, -4096.0, 4096.0) * scale
+    std.num.min(origin, 180).to_i32() + std.f64.floor(delta + 0.5).to_i32()
+}
+
+priv fn audible(c: [u32]) -> bool {
+    if c.len() < WORDS { return false }
+    for i in 0..LANES { if !lane(c, i).muted { return true } }
+    false
+}

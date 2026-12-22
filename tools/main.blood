@@ -1,0 +1,73 @@
+/// Run from the repository root. Only the synth needs the verify dependency.
+/// The builder can also repack the checked-in module without a Wasm toolchain.
+namespace builder
+
+priv fn execute(program: str, dir: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, Invalid } {
+    let cmd = std.sys.command(program)
+    if dir != "" { std.sys.in_dir(mut cmd, dir) }
+    for arg in args { std.sys.arg(mut cmd, arg) }
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let report = std.sys.Process.run_status(cmd)?
+    if report.status is .Code(0) { return }
+    fail Invalid { reason: "$program ${std.text.join(args, " ")} failed (${std.text.show(report.status)})" }
+}
+
+priv fn compile(args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, Invalid } {
+    execute("blood", "rebound", args)?
+}
+
+priv fn build() needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Invalid } {
+    std.sys.Fs.make_dir_all("build")?
+    compile(["pkg", "fetch"])?
+    compile(["check"])?
+    let lint: Vec<str> = ["lint"]
+    for entry in std.sys.Fs.list("rebound")? {
+        if entry.name.ends_with(".blood") && entry.name != "package.blood" && entry.name != ".blood" {
+            lint.push(entry.name.clone())
+        }
+    }
+    compile(lint)?
+    compile(["test", "--show-output"])?
+    compile(["test", "-k", "each unmuted", "--seeds", "1024"])?
+    compile(["build", "--release", "-o", "../build/rebound"])?
+    compile(["build", "rebound", "--target", "wasm32", "--release", "--emit", "cdylib", "-o", "../build/rebound.wasm"])?
+    pack("build/rebound.wasm", "build/Rebound.html")?
+    std.sys.Stdio.write_out("Built build/rebound and build/Rebound.html\n")?
+}
+
+priv fn run(args: Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { std.sys.IoError, Invalid } {
+    if args.is_empty() { build()?; return }
+    if args.len() == 1 && args[0] == "pack" {
+        pack("bin/rebound.wasm", "docs/index.html")?
+        std.sys.Stdio.write_out("Packed docs/index.html from bin/rebound.wasm\n")?
+        return
+    }
+    if args.len() == 1 && args[0] == "site" {
+        build()?
+        let wasm = std.sys.Fs.read("build/rebound.wasm")?
+        let html = std.sys.Fs.read("build/Rebound.html")?
+        std.sys.Fs.write_atomic("bin/rebound.wasm", wasm)?
+        std.sys.Fs.write_atomic("docs/index.html", html)?
+        std.sys.Stdio.write_out("Updated bin/rebound.wasm and docs/index.html\n")?
+        return
+    }
+    if args.len() <= 2 && args[0] == "browser" {
+        browser(if args.len() == 2 { args[1] } else { "build/Rebound.html" })?
+        return
+    }
+    fail Invalid { reason: "Usage: blood run [-- pack|site|browser [file-or-url]]" }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process } {
+    try {
+        run(std.os.args())?
+        0
+    } catch {
+        Invalid { reason } => { std.sys.Stdio.eprintln(reason); 1 }
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("Build failed at $path (${kind.message()})")
+            1
+        }
+    }
+}

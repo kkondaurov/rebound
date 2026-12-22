@@ -1,0 +1,50 @@
+namespace rebound
+
+test "undo coalesces a drag, skips no-ops and crosses patches" {
+    let h: Vec<u32> = Vec.filled(HISTORY_WORDS, 0)
+    let c: [u32; 56] = [0; 56]
+    patch(mut c, 0)
+    let initial = c
+    assert remember(c, mut h) == 1
+    assert remember(c, mut h) == 1
+    for n in 2..12u32 { edit(mut c, 0, 0, n) }
+    let changed = c
+    assert remember(c, mut h) == 2
+    patch(mut c, 2)
+    assert remember(c, mut h) == 3
+    assert undo(mut c, mut h) == 1
+    assert c == changed
+    assert undo(mut c, mut h) == 0
+    assert c == initial && c == factory(c)
+    assert undo(mut c, mut h) == 0 && c == initial
+}
+
+test "the most recent sixty edits survive a history wrap" {
+    let h: Vec<u32> = Vec.filled(HISTORY_WORDS, 0)
+    let c: [u32; 56] = [0; 56]
+    patch(mut c, 0)
+    for n in 0..80u32 {
+        c[1] = n
+        let _ = remember(c, mut h)
+    }
+    c[1] = 80
+    for n in 0..60u32 {
+        assert undo(mut c, mut h) == 59-n
+        assert c[1] == 79-n
+    }
+    assert undo(mut c, mut h) == 0 && c[1] == 20
+}
+
+test "the dials use the patch defaults, fine sensitivity and bounded ranges" {
+    let c: [u32; 56] = [0; 56]
+    patch(mut c, 0)
+    assert drag(60, 40.0, false) == 88 && drag(60, 40.0, true) == 66
+    assert turn(mut c, 0, -20) && c[0] == 48
+    assert !turn(mut c, 0, 17)
+    assert turn(mut c, 0, 200) && c[0] == 180
+    assert turn(mut c, 1, 200) && c[1] == 100
+    assert factory(c)[1] == 60
+    assert audible(c)
+    for i in 0..12u32 { edit(mut c, i, 3, 0) }
+    assert !audible(c)
+}

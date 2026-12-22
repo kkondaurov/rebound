@@ -1,0 +1,23 @@
+namespace builder
+
+test "single template markers only" {
+    assert insert("a#b", "#", "ok")? == "aokb"
+    assert (try insert("plain", "#", "ok")).is_err()
+    assert (try insert("##", "#", "ok")).is_err()
+}
+
+test "accept a Wasm v1 header and preserve bytes including NULs" {
+    let input: [u8; 11] = [0, 97, 115, 109, 1, 0, 0, 0, 0, 1, 0]
+    let text = module_text(input)?
+    let out = std.enc.base64_decode_vec(text, .Standard)?
+    assert out.view_of() == input[..]
+    assert (try module_text(input[..8])).is_err()
+    assert (try module_text(b"bad module")).is_err()
+}
+
+test "quote script payloads safely" {
+    let s = "hello\n\"</script>\">"
+    let text = quote(s)
+    assert !text.contains("<")
+    assert std.json.decode<str>(text)? == s
+}

@@ -1,0 +1,43 @@
+namespace rebound
+
+test "dragging to a mark selects that period at any panel height" {
+    for h in [160.0f64, 277.25, 454.0] {
+        for n in 2..17u32 { assert throw_length(h, mark(h, n)) == n }
+        assert throw_length(h, h) == 2 && throw_length(h, -50.0) == 16
+    }
+    assert throw_length(0.0, 0.0) == 2
+}
+
+test "visual clock uses output latency and limits stale updates" {
+    assert visual_tick(0.0, -0.03, 120) == 0.0
+    assert visual_tick(3.0, -0.025, 120) == 2.8
+    assert visual_tick(3.0, 1.0, 120) == 3.4
+}
+
+test "each flash coincides with an audible hit even before the first offset" {
+    let c: [u32; 56] = [0; 56]
+    for bank in 0..5u32 {
+        patch(mut c, bank)
+        for i in 0..LANES {
+            let s = lane(c, i)
+            for t in 0..32u32 {
+                let b = ball(c, i.to_u32(), t.to_f64(), 300.0, 1000.0, 0.0, true, false)
+                assert (b.light == 1.0) == due(s, t)
+                if due(s, t) { assert b.trail == 278.0 && b.y == 278.0 }
+                assert b.peak == mark(300.0, s.period)
+            }
+        }
+    }
+}
+
+test "held and muted lanes can still be plucked by hand" {
+    let c: [u32; 56] = [0; 56]
+    patch(mut c, 0)
+    let held = ball(c, 0, 0.0, 300.0, 500.0, 0.0, true, true)
+    assert held.y == held.peak && held.light == 0.0
+    edit(mut c, 0, 3, 0)
+    let dark = ball(c, 0, 0.0, 300.0, 500.0, 0.0, true, false)
+    assert dark.light == 0.0 && dark.y == 277.0
+    let plucked = ball(c, 0, 0.0, 300.0, 572.5, 500.0, true, false)
+    assert plucked.light == 0.5 && plucked.y < dark.y && plucked.trail == plucked.y
+}

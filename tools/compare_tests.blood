@@ -1,0 +1,20 @@
+namespace builder
+
+test "WAV comparison rejects silent, truncated, altered and mismatched downloads" {
+    let wav: [u8; 48] = [
+        82, 73, 70, 70, 40, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32,
+        16, 0, 0, 0, 1, 0, 2, 0, 128, 187, 0, 0, 0, 238, 2, 0,
+        4, 0, 16, 0, 100, 97, 116, 97, 4, 0, 0, 0, 0, 0, 0, 0
+    ]
+    assert (try compare(wav, wav)).is_err()
+    wav[47] = 4
+    assert compare(wav, wav)? == 1
+    assert (try compare(wav, wav[..47])).is_err()
+    let changed = wav
+    changed[47] = 3
+    assert (try compare(wav, changed)).is_err()
+    changed = wav
+    changed[22] = 1
+    assert (try compare(wav, changed)).is_err()
+    assert (try compare(changed, changed)).is_err()
+}

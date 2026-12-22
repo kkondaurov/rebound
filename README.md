@@ -28,49 +28,49 @@ For offline use, [download the single HTML file](https://raw.githubusercontent.c
 
 The same [Blood](https://github.com/anomalyco/blood/tree/v0.0.19) code drives the browser instrument and the native WAV renderer. There are no recorded samples.
 
-- [The sequencer](rebound/engine.blood) tracks the length, phase and mute state of each lane. The balls and the audio share the same musical clock.
+- [The sequencer](rebound/engine.blood) tracks the length, phase and mute state of each lane.
 - [The sound engine](rebound/strings.blood) models 24 vibrating strings with digital waveguides, a stereo echo and a four-line reverb.
+- [The controls](rebound/controls.blood) handle dial movement, patch defaults and 60 levels of undo.
+- [The display](rebound/display.blood) turns the musical clock into ball positions, trails and string vibrations. Dragging uses the same scale as drawing.
 - [The renderer](rebound/render.blood) exports 16-bit WAVs and includes a twelve-bar arrangement of **Copper Rain**.
-- [The browser panel](panel/) draws the instrument and runs the WebAssembly engine in an AudioWorklet.
+- [The browser panel](panel/) uses HTML and CSS for layout. JavaScript sends input to [Blood’s WebAssembly exports](rebound/web.blood), draws on Canvas, connects the AudioWorklet and starts downloads.
 
 [The model checker](rebound/model_tests.blood) explores 270 settings and 4,860 transitions for one lane. Its deliberately broken version demonstrates how a note can disappear when the cycle gets shorter but its offset stays the same. [The audio tests](rebound/strings_tests.blood) check that changing the audio buffer size leaves the samples unchanged.
 
 ## Build
 
-To change the browser controls, edit the files in [panel](panel/) and repack the included WebAssembly module with Python 3.
+Put [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang and `wasm-ld` on your PATH. From the repository root, run
 
 ```sh
-python3 panel/pack.py bin/rebound.wasm docs/index.html
+blood run
 ```
 
-To build the engine, use [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), Clang and wasm-ld on your PATH. The first test run fetches the pinned Blood verification package. The build was tested on Apple Silicon with Clang 21 and LLD 21.
+[The builder](tools/main.blood) fetches the pinned verification package, checks the engine, runs its tests and builds both targets. Open `build/Rebound.html` to play offline. The native renderer is `build/rebound`. The build was tested on Apple Silicon with Clang 21 and LLD 21.
 
 ```sh
-sh build.sh
 build/rebound demo "build/Copper Rain.wav"
 build/rebound 3 "build/Night Freight.wav" loop
 ```
 
-The build produces `build/Rebound.html` and a native renderer. Choose patches 1 through 5. Omit `loop` for a cold start with a three-second decay. Use a fresh output filename.
+Choose patches 1 through 5. Omit `loop` for a cold start with a three-second decay. Use a fresh output filename.
 
-### Verify both targets
+| Command | When to use it |
+| --- | --- |
+| `blood test` | Check the [single-file packer](tools/pack.blood) and [WAV comparison](tools/compare.blood) |
+| `blood run -- pack` | After editing the panel, rebuild `docs/index.html` with the included `bin/rebound.wasm`. This skips the WebAssembly toolchain |
+| `blood run -- site` | Test and rebuild both targets, then refresh `bin/rebound.wasm` and `docs/index.html` for GitHub Pages |
 
-With Node.js 20 or newer, run the comparison in an empty output directory. The Chrome integration test checks the live audio graph, controls, touch input and a downloaded loop against the native renderer.
+GitHub Pages serves [docs](docs/) directly from `main`. Commit both generated files with engine changes.
 
-```sh
-mkdir -p build/comparison
-node tests/compare.mjs build/rebound.wasm ./build/rebound build/comparison
-cd tests/browser
-npm ci --ignore-scripts
-npm test -- ../../build/Rebound.html
-```
+### Optional browser test
 
-GitHub Pages serves [docs](docs/) directly from `main`. After changing the engine, copy the tested files into place and commit them with the source.
+After building, use Chrome, Node.js 20 or newer and Playwright Core for the [browser test](tests/browser/qa.cjs). Node is only needed for browser automation.
 
 ```sh
-# From the repository root
-cp build/rebound.wasm bin/rebound.wasm
-cp build/Rebound.html docs/index.html
+npm ci --prefix tests/browser --ignore-scripts
+blood run -- browser
 ```
+
+The test drives the controls, measures the live audio graph, checks phone and desktop layouts and downloads each patch during playback. Blood compares the five WAVs byte for byte with fresh native renders. To test a deployed page, pass its URL after `browser`.
 
 The [Blood runtime notice](panel/BLOOD-LICENSE.txt) and [third-party notices](panel/THIRD-PARTY-NOTICES.md) accompany the compiled module.

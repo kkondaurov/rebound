@@ -1,9 +1,49 @@
 /// Small C ABI surface for the browser. Slices travel as (address, count).
 namespace rebound
 
+@export("rb_words")
+pub fn rb_words() -> u32 { WORDS.to_u32() }
+
 @export("rb_patch")
-pub fn rb_patch(mut c: [u32], bank: u32) {
-    patch(mut c, bank)
+pub fn rb_patch(mut c: [u32], bank: i32) {
+    patch(mut c, ((bank % 5 + 5) % 5).to_u32())
+}
+
+/// Return the modified flag and the factory settings for double-click.
+@export("rb_factory")
+pub fn rb_factory(c: [u32], mut dials: [u32]) -> u32 {
+    if c.len() < WORDS || dials.len() < 4 { return 0 }
+    let original = factory(c)
+    for i in 0..4u64 { dials[i] = original[i] }
+    if original[..] == c[..WORDS] { 0 } else { 1 }
+}
+
+@export("rb_history_words")
+pub fn rb_history_words() -> u32 { HISTORY_WORDS.to_u32() }
+
+@export("rb_remember")
+pub fn rb_remember(c: [u32], mut history: [u32]) -> u32 {
+    remember(c, mut history)
+}
+
+@export("rb_undo")
+pub fn rb_undo(mut c: [u32], mut history: [u32]) -> u32 {
+    undo(mut c, mut history)
+}
+
+@export("rb_turn")
+pub fn rb_turn(mut c: [u32], knob: u32, value: i32) -> u32 {
+    if turn(mut c, knob, value) { 1 } else { 0 }
+}
+
+@export("rb_drag")
+pub fn rb_drag(origin: u32, pixels: f64, fine: u32) -> i32 {
+    drag(origin, pixels, fine != 0)
+}
+
+@export("rb_audible")
+pub fn rb_audible(c: [u32]) -> u32 {
+    if audible(c) { 1 } else { 0 }
 }
 
 @export("rb_edit")
@@ -16,9 +56,49 @@ pub fn rb_vary(mut c: [u32], entropy: [u32]) {
     vary(mut c, entropy)
 }
 
-@export("rb_flight")
-pub fn rb_flight(c: [u32], index: u32, tick: f64) -> f64 {
-    flight(c, index, tick)
+@export("rb_grain")
+pub fn rb_grain(mut pixels: [u8]) { grain(mut pixels) }
+
+@export("rb_mark")
+pub fn rb_mark(height: f64, n: u32) -> f64 { mark(height, n) }
+
+@export("rb_length")
+pub fn rb_length(height: f64, y: f64) -> u32 { throw_length(height, y) }
+
+@export("rb_tick")
+pub fn rb_tick(c: [u32], step: f64, lag: f64) -> f64 {
+    if c.len() < WORDS { return 0.0 }
+    visual_tick(step, lag, tempo(c))
+}
+
+@export("rb_ball")
+pub fn rb_ball(c: [u32], mut out: [f64], i: u32, tick: f64, height: f64, now: f64,
+    hit: f64, play: u32, held: u32) {
+    if c.len() < WORDS || i.to_u64() >= LANES || out.len() < 5 { return }
+    let b = ball(c, i, tick, height, now, hit, play != 0, held != 0)
+    out[0] = b.y
+    out[1] = b.trail
+    out[2] = b.peak
+    out[3] = b.light
+    out[4] = b.vibration
+}
+
+@export("rb_tape_words")
+pub fn rb_tape_words() -> u32 { TAPE.to_u32() }
+
+@export("rb_reset")
+pub fn rb_reset(mut clock: [u32], mut z: [f32]) {
+    if clock.len() < 3 { return }
+    clock[0] = 0
+    clock[1] = UNIT
+    clock[2] = 0
+    for sample in mut z { sample = 0.0 }
+}
+
+@export("rb_position")
+pub fn rb_position(clock: [u32]) -> f64 {
+    if clock.len() < 3 { return 0.0 }
+    clock[0].to_f64() - 1.0 + clock[1].to_f64() / UNIT.to_f64()
 }
 
 @export("rb_audio")
